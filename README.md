@@ -1,2 +1,63 @@
 # farm
-Farm: An AI orchestrator
+
+An AI orchestrator: a board of work items, each run by its own Claude session in
+its own workspace.
+
+Starting a task:
+
+1. creates `~/farm/workspaces/<id>-<title>/`
+2. opens a Rex session named `farm <id>: <title>`
+3. clones the task's repositories there with `jj git clone`
+4. runs Claude with the task as its first prompt
+
+Everything after step 2 happens inside the Rex session, so quitting farm doesn't
+interrupt it, and clone progress and SSH prompts are visible there.
+
+## Setup
+
+Needs `rex`, `jj`, `claude`, and Rust 1.89 or newer to build.
+
+```sh
+cargo install --path .
+farm repo add git@github.com:me/app.git
+farm
+```
+
+Press `n` to add a task and `s` to start it. `farm help` lists the equivalent
+commands, such as `farm add "Fix login" -r app -m "Details"`.
+
+**Folder trust.** Claude asks whether to trust each new workspace before it
+reads the prompt, even inside a folder you already trust. The task stays at
+`starting` until that's answered in Rex.
+
+**Opening sessions.** Enter switches Rex.app to the task's session. That needs
+Remote Control (Rex Settings, General). Without it, pick the session in Rex.
+
+## Status
+
+| Status | Meaning |
+| --- | --- |
+| `todo`, `done` | not started, finished |
+| `cloning`, `starting` | workspace being prepared, Claude launching |
+| `working` | Claude is busy |
+| `needs you` | permission prompt or question |
+| `your turn` | Claude finished its turn |
+| `stopped` | session closed; `s` resumes the same conversation |
+| `failed` | setup failed; `s` retries |
+
+Statuses come from hooks passed to Claude with `--settings`, on top of your own
+settings. Claude reports no event when you interrupt a turn, so `working` can
+linger until it next goes idle.
+
+## Files
+
+`~/farm` (or `$FARM_HOME`) holds `config.toml`, `repos.json`, `tasks/`, and
+`workspaces/`. Settings in `config.toml`: `workspaces_dir`, `claude_bin`,
+`claude_args`.
+
+With one repository Claude starts inside it, so its CLAUDE.md and settings load.
+With several it starts in the workspace directory above them.
+
+Removing a task deletes its workspace. Farm first lists unpushed jj changes and
+stray files, and won't delete them without confirmation. Files ignored by
+`.gitignore` aren't counted.
