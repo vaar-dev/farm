@@ -1,6 +1,7 @@
 //! Farm manages a list of tasks and runs each one in its own Claude session.
 
 mod clone;
+mod config;
 mod farm;
 mod lifecycle;
 mod rex;
@@ -15,7 +16,7 @@ use std::io::{self, Read};
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 
-use crate::farm::Farm;
+use crate::farm::{Configured, Farm};
 use crate::runner::Report;
 use crate::task::Draft;
 
@@ -89,7 +90,7 @@ fn main() -> std::process::ExitCode {
     let cli = Cli::parse();
     if let Some(Cmd::Hook { id, report }) = cli.command {
         // A failing hook would show up in the user's Claude session.
-        let _ = Farm::open(cli.home.as_deref()).and_then(|f| f.hook(id, report, io::stdin()));
+        let _ = Farm::at(cli.home.as_deref()).and_then(|f| f.hook(id, report, io::stdin()));
         return 0.into();
     }
     match run(cli) {
@@ -140,7 +141,7 @@ fn run(cli: Cli) -> Result<()> {
     }
 }
 
-fn list(farm: &Farm) -> Result<()> {
+fn list(farm: &Configured) -> Result<()> {
     let snapshot = farm.snapshot()?;
     for t in &snapshot.tasks {
         let repos = match &t.repos[..] {

@@ -1,31 +1,15 @@
-//! The farm home directory: configuration, repositories, and locked file access.
+//! The farm home directory: repositories and locked file access.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_CONFIG: &str = r#"# Where task workspaces are created, one directory per task.
-# Defaults to "workspaces" inside the farm home (~/.farm/workspaces).
-# workspaces_dir = "~/.farm/workspaces"
-
-# The Claude Code executable, and extra arguments for every session.
-# claude_bin = "claude"
-# claude_args = ["--permission-mode", "auto"]
-"#;
-
-/// The user-edited config.toml.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ConfigFile {
-    workspaces_dir: Option<String>,
-    claude_bin: Option<String>,
-    #[serde(default)]
-    claude_args: Vec<String>,
-}
+use crate::config::Config;
 
 /// A repository tasks can ask for. Its name is also its directory in a workspace.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,33 +22,46 @@ pub struct Repo {
 #[derive(Clone, Debug)]
 pub struct Farm {
     pub home: PathBuf,
-    pub workspaces: PathBuf,
-    pub claude_bin: String,
-    pub claude_args: Vec<String>,
+}
+
+/// A farm along with its settings.
+#[derive(Clone, Debug)]
+pub struct Configured {
+    pub farm: Farm,
+    pub config: Config,
+}
+
+impl Deref for Configured {
+    type Target = Farm;
+    fn deref(&self) -> &Farm {
+        &self.farm
+    }
+}
+
+impl Configured {
+    /// Where new workspaces go.
+    pub fn workspaces(&self) -> Result<PathBuf> {
+        match &self.config.workspaces.dir {
+            Some(dir) => expand(dir),
+            None => Ok(self.home.join("workspaces")),
+        }
+    }
 }
 
 impl Farm {
     /// Opens the farm at `home`, or ~/.farm, creating it on first use.
-    pub fn open(home: Option<&str>) -> Result<Farm> {
+    pub fn open(home: Option<&str>) -> Result<Configured> {
+        let farm = Farm::at(home)?;
+        fs::create_dir_all(farm.home.join("tasks"))
+            .with_context(|| format!("creating {}", farm.home.display()))?;
+        let config = Config::load(&farm.home)?;
+        Ok(Configured { farm, config })
+    }
+
+    /// The farm at `home` without its settings, and without creating it.
+    pub fn at(home: Option<&str>) -> Result<Farm> {
         let home = expand(home.filter(|h| !h.is_empty()).unwrap_or("~/.farm"))?;
-        fs::create_dir_all(home.join("tasks"))
-            .with_context(|| format!("creating {}", home.display()))?;
-        let path = home.join("config.toml");
-        if !path.exists() {
-            fs::write(&path, DEFAULT_CONFIG)?;
-        }
-        let text = fs::read_to_string(&path).with_context(|| path.display().to_string())?;
-        let config: ConfigFile =
-            toml::from_str(&text).with_context(|| path.display().to_string())?;
-        Ok(Farm {
-            workspaces: match &config.workspaces_dir {
-                Some(dir) => expand(dir)?,
-                None => home.join("workspaces"),
-            },
-            claude_bin: config.claude_bin.unwrap_or_else(|| "claude".into()),
-            claude_args: config.claude_args,
-            home,
-        })
+        Ok(Farm { home })
     }
 
     fn repos_path(&self) -> PathBuf {
@@ -165,10 +162,15 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 
 /// Replaces a JSON file atomically, so readers never see half of one.
 pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut json = serde_json::to_vec_pretty(value)?;
+    json.push(b'\n');
+    write_atomically(path, &json)
+}
+
+pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
     let dir = path.parent().context("path has no parent")?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer_pretty(&mut tmp, value)?;
-    tmp.write_all(b"\n")?;
+    tmp.write_all(contents)?;
     tmp.persist(path)?;
     Ok(())
 }

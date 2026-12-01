@@ -53,9 +53,21 @@ linger until it next goes idle.
 
 ## Files
 
-`~/.farm` (or `$FARM_HOME`) holds `config.toml`, `repos.json`, `tasks/`, and
-`workspaces/`. Settings in `config.toml`: `workspaces_dir`, `claude_bin`,
-`claude_args`.
+`~/.farm` (or `$FARM_HOME`) holds `config.pkl`, `repos.json`, `tasks/`, and
+`workspaces/`.
+
+`config.pkl` is written in [Pkl](https://pkl-lang.org):
+
+```pkl
+amends "FarmConfig.pkl"
+
+workspaces { dir = "~/code/farm" }
+claude { args { "--permission-mode"; "auto" } }
+```
+
+Farm keeps the schema, `FarmConfig.pkl`, beside it and replaces any changes made
+there. Farm evaluates Pkl itself, so the `pkl` command isn't needed. Network
+imports aren't supported.
 
 With one repository Claude starts inside it, so its CLAUDE.md and settings load.
 With several it starts in the workspace directory above them.

@@ -24,7 +24,7 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use crate::farm::Farm;
+use crate::farm::Configured;
 use crate::rex;
 use crate::task::{Phase, Snapshot, State, Task};
 use form::Form;
@@ -85,7 +85,7 @@ enum Outcome {
 }
 
 struct App {
-    farm: Farm,
+    farm: Configured,
     tx: Sender<Msg>,
     wake: Sender<Wake>,
     /// Bumped when this thread changes tasks, so that a snapshot begun before
@@ -102,7 +102,7 @@ struct App {
     quit: bool,
 }
 
-pub fn run(farm: Farm) -> Result<()> {
+pub fn run(farm: Configured) -> Result<()> {
     let (tx, rx) = mpsc::channel();
     let (wake, woken) = mpsc::channel();
     let generation = Arc::new(AtomicU64::new(0));
@@ -148,7 +148,7 @@ fn read_input(tx: Sender<Msg>) {
 }
 
 /// Keeps the main thread supplied with task state and the selected terminal.
-fn refresh(farm: Farm, generation: Arc<AtomicU64>, woken: Receiver<Wake>, tx: Sender<Msg>) {
+fn refresh(farm: Configured, generation: Arc<AtomicU64>, woken: Receiver<Wake>, tx: Sender<Msg>) {
     let mut watched: Option<Task> = None;
     loop {
         if let Some(task) = watched.as_ref().filter(|t| t.live)
@@ -305,7 +305,11 @@ impl App {
     }
 
     /// Runs something slow in the background and shows how it went.
-    fn spawn(&mut self, busy: &'static str, work: impl FnOnce(&Farm) -> Msg + Send + 'static) {
+    fn spawn(
+        &mut self,
+        busy: &'static str,
+        work: impl FnOnce(&Configured) -> Msg + Send + 'static,
+    ) {
         self.busy = Some(busy);
         let (farm, tx) = (self.farm.clone(), self.tx.clone());
         thread::spawn(move || tx.send(work(&farm)));
@@ -315,7 +319,7 @@ impl App {
         &mut self,
         busy: &'static str,
         note: impl Into<String>,
-        work: impl FnOnce(&Farm) -> Result<()> + Send + 'static,
+        work: impl FnOnce(&Configured) -> Result<()> + Send + 'static,
     ) {
         let note = note.into();
         self.spawn(busy, move |farm| Msg::Finished(work(farm).map(|()| note)));

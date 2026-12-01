@@ -8,11 +8,11 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::farm::Farm;
+use crate::farm::{Configured, Farm};
 use crate::rex;
 use crate::task::{Phase, State, Task, slug};
 
-impl Farm {
+impl Configured {
     /// Opens a Rex session that prepares the task's workspace and runs Claude
     /// in it. A task that ran before resumes its conversation.
     pub fn start(&self, id: u32) -> Result<()> {
@@ -38,7 +38,7 @@ impl Farm {
                 Some(dir) => dir.clone(),
                 None => {
                     let name = format!("{id}-{}", slug(&t.title));
-                    let dir = self.workspaces.join(name.trim_end_matches('-'));
+                    let dir = self.workspaces()?.join(name.trim_end_matches('-'));
                     // A new task must not adopt a directory it didn't create.
                     if fs::symlink_metadata(&dir).is_ok() {
                         bail!("{} already exists", dir.display());
@@ -72,7 +72,9 @@ impl Farm {
             Ok(())
         })
     }
+}
 
+impl Farm {
     /// Closes a task's session, and with it Claude. The workspace stays.
     pub fn stop(&self, id: u32) -> Result<()> {
         let task = self.task(id)?;

@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::clone;
-use crate::farm::{Farm, write_json};
+use crate::farm::{Configured, Farm, write_json};
 use crate::task::{Phase, Task};
 
 /// What a hook reports.
@@ -25,7 +25,7 @@ pub enum Report {
     Idle,
 }
 
-impl Farm {
+impl Configured {
     /// Clones whatever is missing, then runs Claude until it exits.
     pub fn run(&self, id: u32) -> Result<()> {
         let task = self.task(id)?;
@@ -55,9 +55,9 @@ impl Farm {
         write_json(&settings, &self.claude_settings(task.id)?)?;
         self.set_phase(task.id, Phase::Starting)?;
 
-        let mut claude = Command::new(&self.claude_bin);
+        let mut claude = Command::new(&self.config.claude.bin);
         claude
-            .args(&self.claude_args)
+            .args(&self.config.claude.args)
             .arg("--settings")
             .arg(&settings)
             .arg(format!("--name={}", task.title))
@@ -70,14 +70,17 @@ impl Farm {
             }
         };
         let started = Instant::now();
-        let status = claude.status().with_context(|| format!("running {}", self.claude_bin))?;
+        let status =
+            claude.status().with_context(|| format!("running {}", self.config.claude.bin))?;
         // After a while it ran, and how it was ended doesn't matter.
         if !status.success() && started.elapsed() < Duration::from_secs(10) {
-            bail!("{} failed: {status}", self.claude_bin);
+            bail!("{} failed: {status}", self.config.claude.bin);
         }
         Ok(())
     }
+}
 
+impl Farm {
     /// Makes one repository available in the workspace. A marker records
     /// finished clones, so an interrupted one is redone and a finished one kept.
     fn clone_repo(&self, task: &Task, workspace: &Path, name: &str) -> Result<()> {

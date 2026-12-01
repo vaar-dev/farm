@@ -3,17 +3,17 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::clone;
-use crate::farm::Farm;
+use crate::farm::{Configured, Farm};
 use crate::runner::Report;
 use crate::task::{Draft, Pane, Phase, State, Status, Task, slug};
 
-fn open() -> (tempfile::TempDir, Farm) {
+fn open() -> (tempfile::TempDir, Configured) {
     let dir = tempfile::tempdir().unwrap();
     let farm = Farm::open(dir.path().to_str()).unwrap();
     (dir, farm)
 }
 
-fn add(farm: &Farm, title: &str) -> Task {
+fn add(farm: &Configured, title: &str) -> Task {
     farm.add_task(Draft::new(title, "", vec![])).unwrap()
 }
 
@@ -34,13 +34,6 @@ fn concurrent_adds() {
         }
     });
     assert_eq!(farm.tasks().unwrap().len(), 20);
-}
-
-#[test]
-fn unknown_settings_are_rejected() {
-    let (dir, _farm) = open();
-    fs::write(dir.path().join("config.toml"), "workspace_dir = 'x'").unwrap();
-    assert!(Farm::open(dir.path().to_str()).is_err());
 }
 
 #[test]
@@ -147,7 +140,7 @@ fn remove_protects_work() {
         })
         .unwrap()
     };
-    let workspace = farm.workspaces.join(format!("{id}-a"));
+    let workspace = farm.workspaces().unwrap().join(format!("{id}-a"));
     fs::create_dir_all(&workspace).unwrap();
     fs::write(workspace.join("notes"), "x").unwrap();
     set(&workspace);
@@ -209,4 +202,98 @@ fn clones_keep_the_remotes_hash_format() {
     }
     let missing = dir.path().join("missing");
     assert!(clone::clone(missing.to_str().unwrap(), &dir.path().join("x")).is_err());
+}
+
+/// Loads a farm whose config.pkl is the schema amended with `settings`.
+fn configure(settings: &str) -> anyhow::Result<Configured> {
+    let (dir, _) = open();
+    fs::write(dir.path().join("config.pkl"), format!("amends \"FarmConfig.pkl\"\n{settings}"))?;
+    Farm::open(dir.path().to_str())
+}
+
+#[test]
+fn config_defaults() {
+    let (dir, farm) = open();
+    assert_eq!(farm.workspaces().unwrap(), dir.path().join("workspaces"));
+    assert_eq!(farm.config.claude.bin, "claude");
+    assert!(farm.config.claude.args.is_empty());
+}
+
+#[test]
+fn config_settings() {
+    let farm = configure(
+        r#"
+        local mode = "auto"
+        workspaces { dir = "/w" }
+        claude { bin = "c"; args { "--permission-mode"; "\(mode)"; when (1 > 2) { "no" } } }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(farm.workspaces().unwrap(), Path::new("/w"));
+    assert_eq!(farm.config.claude.bin, "c");
+    assert_eq!(farm.config.claude.args, ["--permission-mode", "auto"]);
+    let home = configure(r#"workspaces { dir = "~/w" }"#).unwrap();
+    assert_eq!(home.workspaces().unwrap(), std::env::home_dir().unwrap().join("w"));
+}
+
+/// Anything pklr lets through here is a setting farm would act on.
+#[test]
+fn config_mistakes_are_rejected() {
+    for bad in [
+        r#"workspaces { dir = "relative" }"#,
+        r#"workspaces { dir = "" }"#,
+        r#"workspaces { dir = 5 }"#,
+        r#"workspaces = new { dir = "relative" }"#,
+        r#"workspaces = null"#,
+        r#"claude { bin = " " }"#,
+        r#"claude { bin = 5 }"#,
+        r#"claude { bin = null }"#,
+        r#"claude { args { 5 } }"#,
+        r#"claude { args = "x" }"#,
+        r#"claude { arg { "x" } }"#,
+        r#"claud { bin = "x" }"#,
+        r#"extra = 1"#,
+        r#"claude { bin = "x }"#,
+        r#"claude {"#,
+        r#"claude { bin = read("https://example.com").text }"#,
+        "import \"https://example.com/x.pkl\"\nclaude { bin = x.bin }",
+    ] {
+        let result = configure(bad);
+        let error = result.expect_err(bad);
+        assert!(format!("{error:#}").contains("config.pkl"), "{bad}: {error:#}");
+    }
+}
+
+#[test]
+fn config_syntax_errors_have_a_line() {
+    let error = configure("\nclaude { bin = \"x }\n").unwrap_err();
+    assert!(format!("{error:#}").contains("config.pkl:3: "), "{error:#}");
+}
+
+#[test]
+fn config_must_amend_the_schema() {
+    let (dir, _) = open();
+    fs::write(dir.path().join("config.pkl"), "claude { bin = \"x\" }").unwrap();
+    let error = Farm::open(dir.path().to_str()).unwrap_err();
+    assert!(error.to_string().contains("amends"), "{error:#}");
+}
+
+#[test]
+fn schema_is_restored() {
+    let (dir, _) = open();
+    let schema = dir.path().join("FarmConfig.pkl");
+    let original = fs::read_to_string(&schema).unwrap();
+    fs::write(&schema, "outdated").unwrap();
+    Farm::open(dir.path().to_str()).unwrap();
+    assert_eq!(fs::read_to_string(&schema).unwrap(), original);
+}
+
+#[test]
+fn hooks_dont_need_a_valid_config() {
+    let (dir, farm) = open();
+    let id = add(&farm, "a").id;
+    fs::write(dir.path().join("config.pkl"), "broken {").unwrap();
+    assert!(Farm::open(dir.path().to_str()).is_err());
+    Farm::at(dir.path().to_str()).unwrap().hook(id, Report::Idle, "{}".as_bytes()).unwrap();
+    assert_eq!(farm.task(id).unwrap().status.phase, Phase::Idle);
 }

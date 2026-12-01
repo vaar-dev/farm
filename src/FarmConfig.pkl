@@ -1,0 +1,29 @@
+/// Settings for farm. Amend this module in config.pkl.
+///
+/// Farm writes this file, and replaces any changes made to it.
+module farm.Config
+
+/// Where tasks run.
+workspaces: Workspaces = new {}
+
+/// How Claude is run.
+claude: Claude = new {}
+
+// Settings belong in classes. pklr 6.1.0 doesn't check the constraints on a
+// module's own properties when the module is amended.
+
+class Workspaces {
+  /// The directory that holds one workspace per task, as an absolute path or
+  /// one starting with `~/`.
+  ///
+  /// The default is `workspaces` in the farm directory.
+  dir: String(startsWith("/") || startsWith("~/"))?
+}
+
+class Claude {
+  /// The Claude Code executable.
+  bin: String(!isBlank) = "claude"
+
+  /// Extra arguments for every session.
+  args: Listing<String>
+}
