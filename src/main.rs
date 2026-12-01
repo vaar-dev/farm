@@ -1,5 +1,6 @@
 //! Farm manages a list of tasks and runs each one in its own Claude session.
 
+mod clone;
 mod farm;
 mod lifecycle;
 mod rex;

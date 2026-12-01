@@ -7,7 +7,8 @@ Starting a task:
 
 1. creates `~/farm/workspaces/<id>-<title>/`
 2. opens a Rex session named `farm <id>: <title>`
-3. clones the task's repositories there with `jj git clone`
+3. clones the task's repositories there with `jj git clone`, in whichever hash
+   format each remote uses (SHA-1 or SHA-256)
 4. runs Claude with the task as its first prompt
 
 Everything after step 2 happens inside the Rex session, so quitting farm doesn't
@@ -15,7 +16,8 @@ interrupt it, and clone progress and SSH prompts are visible there.
 
 ## Setup
 
-Needs `rex`, `jj`, `claude`, and Rust 1.89 or newer to build.
+Needs `rex`, `claude`, `git`, a `jj` whose `git clone` has `--object-hash`, and
+Rust 1.89 or newer to build.
 
 ```sh
 cargo install --path .

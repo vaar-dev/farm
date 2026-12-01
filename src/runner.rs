@@ -13,6 +13,7 @@ use clap::ValueEnum;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::clone;
 use crate::farm::{Farm, write_json};
 use crate::task::{Phase, Task};
 
@@ -95,15 +96,7 @@ impl Farm {
         }
         self.set_phase(task.id, Phase::Cloning(Some(name.into())))?;
         println!("farm: cloning {name} from {}", repo.url);
-        let status = Command::new("jj")
-            .args(["git", "clone", "--", &repo.url])
-            .arg(&dest)
-            .current_dir(workspace)
-            .status()
-            .context("running jj")?;
-        if !status.success() {
-            bail!("cloning {name} failed: {status}");
-        }
+        clone::clone(&repo.url, &dest).with_context(|| format!("cloning {name}"))?;
         Ok(fs::write(marker, "")?)
     }
 

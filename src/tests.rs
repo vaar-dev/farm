@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use crate::clone;
 use crate::farm::Farm;
 use crate::runner::Report;
 use crate::task::{Draft, Pane, Phase, State, Status, Task, slug};
@@ -180,4 +181,32 @@ fn unsaved_sees_unpushed_changes() {
     assert_eq!(farm.unsaved(&task), Vec::<String>::new());
     sh("echo x > ws/r/f");
     assert_eq!(farm.unsaved(&task).len(), 1);
+}
+
+#[test]
+fn clones_keep_the_remotes_hash_format() {
+    if Command::new("jj").arg("--version").output().is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let sh = |script: &str| {
+        let out = Command::new("sh").args(["-ec", script]).current_dir(&dir).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    };
+    for format in ["sha1", "sha256"] {
+        sh(&format!(
+            "git init -q -b main --object-format={format} full-{format}
+            git -C full-{format} -c user.name=t -c user.email=t@t commit -q --allow-empty -m r
+            git init -q --bare --object-format={format} empty-{format}"
+        ));
+        for remote in [format!("full-{format}"), format!("empty-{format}")] {
+            let dest = dir.path().join(format!("clone-{remote}"));
+            clone::clone(dir.path().join(&remote).to_str().unwrap(), &dest).unwrap();
+            let got = sh(&format!("git -C clone-{remote} rev-parse --show-object-format"));
+            assert_eq!(got, format, "{remote}");
+        }
+    }
+    let missing = dir.path().join("missing");
+    assert!(clone::clone(missing.to_str().unwrap(), &dir.path().join("x")).is_err());
 }
