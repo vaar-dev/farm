@@ -9,7 +9,7 @@ use ratatui::widgets::Paragraph;
 use ratatui_textarea::TextArea;
 
 use super::board::truncate;
-use super::form::{set_focused, text_area};
+use super::form::{draw_field, text_area};
 use super::{ACCENT, Action, BOLD, Confirm, DIM, ERROR, Outcome, is_ctrl, one_line};
 use crate::farm::{Farm, Repo};
 
@@ -103,8 +103,7 @@ impl RepoList {
         if let Some(input) = &mut self.input {
             let [_, label, field] = Layout::vertical([Constraint::Length(1); 3]).areas(add);
             frame.render_widget(Line::styled("Add", ACCENT), label);
-            set_focused(input, true);
-            frame.render_widget(&*input, field);
+            draw_field(frame, field, input, true);
         }
         if let Some(e) = &self.error {
             let text = vec![Line::default(), Line::styled(one_line(e), ERROR)];

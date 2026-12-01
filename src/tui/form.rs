@@ -42,9 +42,12 @@ pub fn text_area(text: &str, placeholder: &str) -> TextArea<'static> {
     area
 }
 
-/// Shows the cursor only where typing would go.
-pub fn set_focused(area: &mut TextArea, focused: bool) {
-    area.set_cursor_style(if focused { Style::new().reversed() } else { Style::new() });
+/// Draws a text field, showing the cursor only where typing would go. The field
+/// is indented so that its cursor and placeholder line up with list rows.
+pub fn draw_field(frame: &mut Frame, area: Rect, field: &mut TextArea, focused: bool) {
+    let [_, area] = Layout::horizontal([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    field.set_cursor_style(if focused { Style::new().reversed() } else { Style::new() });
+    frame.render_widget(&*field, area);
 }
 
 impl Form {
@@ -158,11 +161,9 @@ impl Form {
         let focus = self.focus;
         let label = |field, text| Line::styled(text, if focus == field { ACCENT } else { DIM });
         frame.render_widget(label(Field::Title, "Title"), title_label);
-        set_focused(&mut self.title, focus == Field::Title);
-        frame.render_widget(&self.title, title);
+        draw_field(frame, title, &mut self.title, focus == Field::Title);
         frame.render_widget(label(Field::Body, "Details"), body_label);
-        set_focused(&mut self.body, focus == Field::Body);
-        frame.render_widget(&self.body, body);
+        draw_field(frame, body, &mut self.body, focus == Field::Body);
         frame.render_widget(label(Field::Repos, "Repositories"), repos_label);
         frame.render_widget(self.repo_rows(repos), repos);
         if let Some(e) = &self.error {
@@ -191,5 +192,32 @@ impl Form {
             ])
         });
         Paragraph::new(rows.collect::<Vec<_>>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::style::Modifier;
+
+    /// The text of a one-line field, and which of its columns are the cursor.
+    fn drawn(field: &mut TextArea, focused: bool) -> (String, Vec<u16>) {
+        let mut terminal = Terminal::new(TestBackend::new(12, 1)).unwrap();
+        terminal.draw(|frame| draw_field(frame, frame.area(), field, focused)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let text = (0..12).map(|x| buffer[(x, 0)].symbol()).collect::<String>();
+        let cursor = (0..12).filter(|&x| buffer[(x, 0)].modifier.contains(Modifier::REVERSED));
+        (text.trim_end().into(), cursor.collect())
+    }
+
+    #[test]
+    fn fields_are_indented_with_a_one_cell_cursor() {
+        let mut field = text_area("", "Hint");
+        assert_eq!(drawn(&mut field, true), ("  Hint".into(), vec![1]));
+        assert_eq!(drawn(&mut field, false), ("  Hint".into(), vec![]));
+        field.insert_str("ab");
+        assert_eq!(drawn(&mut field, true), (" ab".into(), vec![3]));
     }
 }
