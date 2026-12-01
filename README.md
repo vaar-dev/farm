@@ -5,7 +5,7 @@ its own workspace.
 
 Starting a task:
 
-1. creates `~/farm/workspaces/<id>-<title>/`
+1. creates `~/.farm/workspaces/<id>-<title>/`
 2. opens a Rex session named `farm <id>: <title>`
 3. clones the task's repositories there with `jj git clone`, in whichever hash
    format each remote uses (SHA-1 or SHA-256)
@@ -53,7 +53,7 @@ linger until it next goes idle.
 
 ## Files
 
-`~/farm` (or `$FARM_HOME`) holds `config.toml`, `repos.json`, `tasks/`, and
+`~/.farm` (or `$FARM_HOME`) holds `config.toml`, `repos.json`, `tasks/`, and
 `workspaces/`. Settings in `config.toml`: `workspaces_dir`, `claude_bin`,
 `claude_args`.
 

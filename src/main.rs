@@ -25,7 +25,7 @@ use crate::task::Draft;
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// The farm directory [default: ~/farm]
+    /// The farm directory [default: ~/.farm]
     #[arg(long, env = "FARM_HOME", value_name = "DIR")]
     home: Option<String>,
     #[command(subcommand)]

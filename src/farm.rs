@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_CONFIG: &str = r#"# Where task workspaces are created, one directory per task.
-# Defaults to "workspaces" inside the farm home (~/farm/workspaces).
-# workspaces_dir = "~/farm/workspaces"
+# Defaults to "workspaces" inside the farm home (~/.farm/workspaces).
+# workspaces_dir = "~/.farm/workspaces"
 
 # The Claude Code executable, and extra arguments for every session.
 # claude_bin = "claude"
@@ -44,9 +44,9 @@ pub struct Farm {
 }
 
 impl Farm {
-    /// Opens the farm at `home`, or ~/farm, creating it on first use.
+    /// Opens the farm at `home`, or ~/.farm, creating it on first use.
     pub fn open(home: Option<&str>) -> Result<Farm> {
-        let home = expand(home.filter(|h| !h.is_empty()).unwrap_or("~/farm"))?;
+        let home = expand(home.filter(|h| !h.is_empty()).unwrap_or("~/.farm"))?;
         fs::create_dir_all(home.join("tasks"))
             .with_context(|| format!("creating {}", home.display()))?;
         let path = home.join("config.toml");
