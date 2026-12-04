@@ -17,7 +17,7 @@ interrupt it, and clone progress and SSH prompts are visible there.
 ## Setup
 
 Needs `rex`, `claude`, `git`, a `jj` whose `git clone` has `--object-hash`, and
-Rust 1.89 or newer to build.
+Rust 1.100 or newer to build.
 
 ```sh
 cargo install --path .
