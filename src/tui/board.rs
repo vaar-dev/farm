@@ -7,7 +7,7 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::{ACCENT, App, BOLD, DIM, ERROR, label_style, one_line};
-use crate::task::{Phase, State, Task};
+use crate::task::{self, Phase, State, Task};
 
 impl App {
     pub(super) fn draw_board(&self, frame: &mut Frame, area: Rect) {
@@ -61,6 +61,9 @@ impl App {
         let (width, height) = (area.width as usize, area.height as usize);
         let mut lines = vec![Line::styled(truncate(&task.title, width), BOLD)];
         let mut meta = task.label().to_string();
+        if let Some(at) = task.finished_at() {
+            meta += &format!(" {}", task::ago(at));
+        }
         if let Phase::Cloning(Some(repo)) = &task.status.phase {
             meta += &format!(" {repo}");
         }

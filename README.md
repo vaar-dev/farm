@@ -75,3 +75,20 @@ With several it starts in the workspace directory above them.
 Removing a task deletes its workspace. Farm first lists unpushed jj changes and
 stray files, and won't delete them without confirmation. Files ignored by
 `.gitignore` aren't counted.
+
+## Cleaning up
+
+Done tasks keep their workspaces until removed. Once a task has been done for
+more than 14 days, the board's header and `farm ls` say so. Farm never removes
+them on its own. To remove them, press `C` on the board or run `farm clean`.
+Tasks with unpushed changes or stray files are kept.
+
+`farm clean -n` lists what would go, and `--days N` overrides the age. To
+change the default:
+
+```pkl
+cleanup { days = 30 }
+```
+
+Tasks marked done before farm recorded finish times count from their last
+activity.

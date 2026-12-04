@@ -63,6 +63,7 @@ enum Action {
     Stop(u32),
     Finish(u32),
     Remove { id: u32, force: bool },
+    Clean(Vec<u32>),
     Unregister(String),
 }
 
@@ -370,6 +371,7 @@ impl App {
             KeyCode::Char('g') | KeyCode::Home => self.move_by(isize::MIN),
             KeyCode::Char('G') | KeyCode::End => self.move_by(isize::MAX),
             KeyCode::Char('n') => self.open_form(None),
+            KeyCode::Char('C') if self.busy.is_none() => self.confirm_clean(),
             KeyCode::Char('r') => match RepoList::open(&self.farm) {
                 Ok(list) => self.screen = Screen::Repos(Box::new(list)),
                 Err(e) => self.note = Some(Note::Error(format!("{e:#}"))),
@@ -461,6 +463,34 @@ impl App {
         self.confirm = Some(Confirm { lines, action });
     }
 
+    fn confirm_clean(&mut self) {
+        const SHOWN: usize = 8;
+        let days = self.farm.config.cleanup.days;
+        let stale = self.farm.stale(&self.tasks, None);
+        if stale.is_empty() {
+            self.note = Some(Note::Info(format!("no tasks were done over {days} days ago")));
+            return;
+        }
+        let n = stale.len();
+        let tasks = if n == 1 { "task" } else { "tasks" };
+        let mut lines = vec![
+            Line::raw(format!(
+                "Remove {n} {tasks} done over {days} days ago, and their workspaces?"
+            )),
+            Line::default(),
+        ];
+        lines.extend(
+            stale.iter().take(SHOWN).map(|t| Line::raw(format!("  {:>3} {}", t.id, t.title))),
+        );
+        if n > SHOWN {
+            lines.push(Line::raw(format!("  and {} more", n - SHOWN)));
+        }
+        lines.push(Line::default());
+        lines.push(Line::styled("Tasks with unpushed changes or stray files are kept.", DIM));
+        let ids = stale.iter().map(|t| t.id).collect();
+        self.confirm = Some(Confirm { lines, action: Action::Clean(ids) });
+    }
+
     fn act(&mut self, action: Action) {
         match action {
             Action::Stop(id) => self.spawn_action("stopping…", "stopped", move |f| f.stop(id)),
@@ -470,6 +500,19 @@ impl App {
             Action::Remove { id, force } => {
                 self.spawn_action("removing…", "removed", move |f| f.remove(id, force));
             }
+            Action::Clean(ids) => self.spawn("cleaning up…", move |f| {
+                let cleaned = f.clean(&ids, false);
+                let mut note = format!("removed {}", cleaned.removed.len());
+                match &cleaned.kept[..] {
+                    [] => {}
+                    [(id, why)] => note += &format!("; kept task {id}: {}", one_line(why)),
+                    kept => {
+                        let ids: Vec<String> = kept.iter().map(|(id, _)| id.to_string()).collect();
+                        note += &format!("; kept tasks {} (x on each says why)", ids.join(", "));
+                    }
+                }
+                Msg::Finished(Ok(note))
+            }),
             Action::Unregister(name) => {
                 let result = self.farm.remove_repo(&name);
                 if let Screen::Repos(list) = &mut self.screen {
@@ -494,7 +537,7 @@ impl App {
         let help = match &self.screen {
             _ if self.confirm.is_some() => "y yes  n no",
             Screen::Board => {
-                "n new  s start  ⏎ open  e edit  d done  S stop  x remove  r repos  q quit"
+                "n new  s start  ⏎ open  e edit  d done  S stop  x remove  C clean  r repos  q quit"
             }
             Screen::Form(_) => "tab next field  space pick repo  ctrl+s save  esc cancel",
             Screen::Repos(list) => list.help(),
@@ -526,6 +569,11 @@ impl App {
                 spans.push("  ".into());
                 spans.push(Span::styled(format!("{n} {label}"), label_style(first)));
             }
+        }
+        let stale = self.farm.stale(&self.tasks, None).len();
+        if stale > 0 {
+            spans.push("  ".into());
+            spans.push(Span::styled(format!("{stale} old done (C cleans up)"), DIM));
         }
         spans.into()
     }
