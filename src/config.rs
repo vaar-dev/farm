@@ -19,6 +19,10 @@ const DEFAULT: &str = r#"amends "FarmConfig.pkl"
 // claude {
 //   args { "--permission-mode"; "auto" }
 // }
+
+// cleanup {
+//   days = 14
+// }
 "#;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -26,6 +30,7 @@ const DEFAULT: &str = r#"amends "FarmConfig.pkl"
 pub struct Config {
     pub workspaces: Workspaces,
     pub claude: Claude,
+    pub cleanup: Cleanup,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +44,12 @@ pub struct Workspaces {
 pub struct Claude {
     pub bin: String,
     pub args: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cleanup {
+    pub days: u32,
 }
 
 impl Config {
@@ -68,6 +79,9 @@ impl Config {
         }
         if self.claude.bin.trim().is_empty() {
             bail!("claude.bin is blank");
+        }
+        if self.cleanup.days == 0 {
+            bail!("cleanup.days must be at least 1");
         }
         Ok(())
     }

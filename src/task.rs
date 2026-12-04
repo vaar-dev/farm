@@ -108,6 +108,9 @@ pub struct Task {
     #[serde(flatten)]
     pub pane: Option<Pane>,
     pub created: Timestamp,
+    /// When the task was last marked done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished: Option<Timestamp>,
 
     #[serde(skip)]
     pub status: Status,
@@ -125,6 +128,18 @@ impl Task {
             (State::Todo, _) | (State::Active, Phase::None) => "todo",
             (State::Active, phase) => phase.label(),
         }
+    }
+
+    /// When a done task was finished. Tasks marked done before farm recorded
+    /// that use their last activity instead.
+    pub fn finished_at(&self) -> Option<Timestamp> {
+        (self.state == State::Done)
+            .then(|| self.finished.unwrap_or(self.created.max(self.status.updated)))
+    }
+
+    /// Whether this is a done task that was finished before `cutoff`.
+    pub fn finished_before(&self, cutoff: Timestamp) -> bool {
+        self.finished_at().is_some_and(|at| at < cutoff)
     }
 
     /// The name of the task's session in Rex.
@@ -220,6 +235,7 @@ impl Farm {
             workspace: None,
             pane: None,
             created: Timestamp::now(),
+            finished: None,
             status: Status::default(),
             live: false,
         };
@@ -298,4 +314,16 @@ pub fn slug(title: &str) -> String {
         }
     }
     out.trim_end_matches('-').into()
+}
+
+/// How long ago `at` was, in the largest whole unit: "3 days ago".
+pub fn ago(at: Timestamp) -> String {
+    let secs = Timestamp::now().duration_since(at).as_secs().max(0);
+    let (n, unit) = match secs {
+        0..60 => return "just now".into(),
+        60..3600 => (secs / 60, "minute"),
+        3600..86400 => (secs / 3600, "hour"),
+        _ => (secs / 86400, "day"),
+    };
+    format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }

@@ -9,6 +9,9 @@ workspaces: Workspaces = new {}
 /// How Claude is run.
 claude: Claude = new {}
 
+/// When done tasks are due to be cleaned up.
+cleanup: Cleanup = new {}
+
 // Settings belong in classes. pklr 6.1.0 doesn't check the constraints on a
 // module's own properties when the module is amended.
 
@@ -26,4 +29,10 @@ class Claude {
 
   /// Extra arguments for every session.
   args: Listing<String>
+}
+
+class Cleanup {
+  /// How many days after a task is marked done farm starts suggesting
+  /// `farm clean`. Nothing is removed until you run it.
+  days: Int(this >= 1) = 14
 }

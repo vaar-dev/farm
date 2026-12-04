@@ -297,3 +297,76 @@ fn hooks_dont_need_a_valid_config() {
     Farm::at(dir.path().to_str()).unwrap().hook(id, Report::Idle, "{}".as_bytes()).unwrap();
     assert_eq!(farm.task(id).unwrap().status.phase, Phase::Idle);
 }
+
+#[test]
+fn finishing_records_when() {
+    let (_dir, farm) = open();
+    let id = add(&farm, "a").id;
+    assert_eq!(farm.task(id).unwrap().finished_at(), None);
+    farm.finish(id).unwrap();
+    let task = farm.task(id).unwrap();
+    assert!(task.finished.is_some() && task.finished_at() == task.finished);
+    farm.reopen(id).unwrap();
+    let task = farm.task(id).unwrap();
+    assert_eq!((task.finished, task.finished_at()), (None, None));
+}
+
+#[test]
+fn old_done_tasks_without_a_finish_time_use_their_last_activity() {
+    let t: Task = serde_json::from_str(
+        r#"{"id":1,"title":"a","state":"done","created":"2026-01-01T00:00:00Z"}"#,
+    )
+    .unwrap();
+    assert_eq!(t.finished_at(), Some("2026-01-01T00:00:00Z".parse().unwrap()));
+}
+
+#[test]
+fn clean_removes_only_old_done_tasks() {
+    let (_dir, farm) = open();
+    let days_ago = |id: u32, days: i64| {
+        farm.update(id, |t| {
+            t.state = State::Done;
+            t.finished = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * days));
+            Ok(())
+        })
+        .unwrap()
+    };
+    let old = add(&farm, "old").id;
+    days_ago(old, 30);
+    let recent = add(&farm, "recent").id;
+    days_ago(recent, 2);
+    let todo = add(&farm, "todo").id;
+    // Done long ago, but its workspace has work in it.
+    let kept = add(&farm, "kept").id;
+    days_ago(kept, 30);
+    let workspace = farm.workspaces().unwrap().join(format!("{kept}-kept"));
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(workspace.join("notes"), "x").unwrap();
+    farm.update(kept, |t| {
+        t.workspace = Some(workspace.clone());
+        Ok(())
+    })
+    .unwrap();
+
+    let tasks = farm.tasks().unwrap();
+    let ids = |tasks: Vec<&Task>| tasks.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(ids(farm.stale(&tasks, None)), [old, kept]);
+    assert_eq!(ids(farm.stale(&tasks, Some(1))), [old, recent, kept]);
+
+    let cleaned = farm.clean(&ids(farm.stale(&tasks, None)), false);
+    assert_eq!(cleaned.removed, [old]);
+    assert_eq!(cleaned.kept.iter().map(|k| k.0).collect::<Vec<_>>(), [kept]);
+    assert!(workspace.exists());
+    let left: Vec<u32> = farm.tasks().unwrap().iter().map(|t| t.id).collect();
+    assert_eq!(left, [recent, todo, kept]);
+}
+
+#[test]
+fn cleanup_days() {
+    let (_dir, farm) = open();
+    assert_eq!(farm.config.cleanup.days, 14);
+    assert_eq!(configure("cleanup { days = 3 }").unwrap().config.cleanup.days, 3);
+    for bad in ["cleanup { days = 0 }", "cleanup { days = -1 }", "cleanup { days = 1.5 }"] {
+        assert!(configure(bad).is_err(), "{bad}");
+    }
+}

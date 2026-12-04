@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::farm::{Configured, Farm};
 use crate::rex;
@@ -74,6 +75,37 @@ impl Configured {
     }
 }
 
+/// What [`Configured::clean`] did.
+#[derive(Debug, Default)]
+pub struct Cleaned {
+    pub removed: Vec<u32>,
+    /// Tasks left alone, with the reason.
+    pub kept: Vec<(u32, String)>,
+}
+
+impl Configured {
+    /// Done tasks finished more than `days` ago, or than the cleanup setting
+    /// allows if that's None.
+    pub fn stale<'a>(&self, tasks: &'a [Task], days: Option<u32>) -> Vec<&'a Task> {
+        let days = days.unwrap_or(self.config.cleanup.days);
+        let cutoff = Timestamp::now() - SignedDuration::from_hours(24 * i64::from(days));
+        tasks.iter().filter(|t| t.finished_before(cutoff)).collect()
+    }
+
+    /// Removes the given tasks and their workspaces. Unless `force` is set, a
+    /// task whose removal would lose work is kept.
+    pub fn clean(&self, ids: &[u32], force: bool) -> Cleaned {
+        let mut cleaned = Cleaned::default();
+        for &id in ids {
+            match self.remove(id, force) {
+                Ok(()) => cleaned.removed.push(id),
+                Err(e) => cleaned.kept.push((id, format!("{e:#}"))),
+            }
+        }
+        cleaned
+    }
+}
+
 impl Farm {
     /// Closes a task's session, and with it Claude. The workspace stays.
     pub fn stop(&self, id: u32) -> Result<()> {
@@ -92,6 +124,7 @@ impl Farm {
         self.stop(id)?;
         self.update(id, |t| {
             t.state = State::Done;
+            t.finished = Some(Timestamp::now());
             Ok(())
         })
     }
@@ -100,6 +133,7 @@ impl Farm {
     pub fn reopen(&self, id: u32) -> Result<()> {
         self.update(id, |t| {
             t.state = if t.workspace.is_some() { State::Active } else { State::Todo };
+            t.finished = None;
             Ok(())
         })
     }

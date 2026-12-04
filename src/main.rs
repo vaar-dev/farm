@@ -67,6 +67,20 @@ enum Cmd {
         #[arg(short, long)]
         force: bool,
     },
+    /// Remove done tasks that were finished a while ago, and their workspaces
+    ///
+    /// Tasks whose workspaces hold unpushed changes or stray files are kept.
+    Clean {
+        /// Remove tasks finished more than this many days ago [default: cleanup.days in config.pkl]
+        #[arg(long, value_name = "N")]
+        days: Option<u32>,
+        /// List what would be removed without removing it
+        #[arg(short = 'n', long)]
+        dry_run: bool,
+        /// Remove them even if that loses work
+        #[arg(short, long)]
+        force: bool,
+    },
     /// Manage repositories
     #[command(subcommand)]
     Repo(RepoCmd),
@@ -124,6 +138,7 @@ fn run(cli: Cli) -> Result<()> {
         } else {
             "not removed (--force overrides)"
         }),
+        Some(Cmd::Clean { days, dry_run, force }) => clean(&farm, days, dry_run, force),
         Some(Cmd::Repo(RepoCmd::Add { url, name })) => {
             let repo = farm.add_repo(name.as_deref(), &url)?;
             println!("added {}", repo.name);
@@ -152,6 +167,47 @@ fn list(farm: &Configured) -> Result<()> {
     }
     if let Some(e) = snapshot.rex_error {
         eprintln!("farm: can't reach Rex, showing the last known status: {e}");
+    }
+    let stale = farm.stale(&snapshot.tasks, None).len();
+    if stale > 0 {
+        let days = farm.config.cleanup.days;
+        let tasks = if stale == 1 { "task was" } else { "tasks were" };
+        eprintln!(
+            "farm: {stale} {tasks} done over {days} days ago; run farm clean to remove old tasks"
+        );
+    }
+    Ok(())
+}
+
+fn clean(farm: &Configured, days: Option<u32>, dry_run: bool, force: bool) -> Result<()> {
+    let tasks = farm.tasks()?;
+    let stale = farm.stale(&tasks, days);
+    if stale.is_empty() {
+        let days = days.unwrap_or(farm.config.cleanup.days);
+        println!("no tasks were done over {days} days ago");
+        return Ok(());
+    }
+    if dry_run {
+        for t in &stale {
+            println!(
+                "{:<4} done {}  {}",
+                t.id,
+                t.finished_at().map_or_else(String::new, task::ago),
+                t.title
+            );
+        }
+        return Ok(());
+    }
+    let ids: Vec<u32> = stale.iter().map(|t| t.id).collect();
+    let cleaned = farm.clean(&ids, force);
+    for t in stale.iter().filter(|t| cleaned.removed.contains(&t.id)) {
+        println!("removed {:<4} {}", t.id, t.title);
+    }
+    for (id, why) in &cleaned.kept {
+        eprintln!("farm: kept task {id}: {}", why.replace('\n', "\n  "));
+    }
+    if !cleaned.kept.is_empty() {
+        anyhow::bail!("{} not removed (--force overrides)", cleaned.kept.len());
     }
     Ok(())
 }
